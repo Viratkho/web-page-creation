@@ -1,0 +1,93 @@
+@import "tailwindcss";
+
+:root,
+[data-app-theme="dark"] {
+  --app-bg: #09090b;
+  --app-surface: #111114;
+  --app-surface-elevated: #18181b;
+  --app-surface-hover: #202025;
+  --app-border: #27272a;
+  --app-border-strong: #3f3f46;
+  --app-text: #fafafa;
+  --app-text-muted: #a1a1aa;
+  --app-text-subtle: #71717a;
+  --app-accent: #7c3aed;
+  --app-accent-hover: #6d28d9;
+  --app-accent-soft: rgba(124, 58, 237, 0.14);
+  --app-danger: #ef4444;
+  --app-success: #10b981;
+  --app-warning: #f59e0b;
+  --app-canvas-well: #050507;
+}
+
+[data-app-theme="light"] {
+  --app-bg: #fafafa;
+  --app-surface: #ffffff;
+  --app-surface-elevated: #f4f4f5;
+  --app-surface-hover: #e4e4e7;
+  --app-border: #e4e4e7;
+  --app-border-strong: #d4d4d8;
+  --app-text: #09090b;
+  --app-text-muted: #52525b;
+  --app-text-subtle: #71717a;
+  --app-accent: #7c3aed;
+  --app-accent-hover: #6d28d9;
+  --app-accent-soft: rgba(124, 58, 237, 0.1);
+  --app-danger: #dc2626;
+  --app-success: #059669;
+  --app-warning: #d97706;
+  --app-canvas-well: #e4e4e7;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background-color: var(--app-bg);
+  color: var(--app-text);
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+::selection {
+  background-color: var(--app-accent);
+  color: #ffffff;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Studio scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--app-border-strong);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--app-text-subtle);
+}
+
+/* Focus visibility */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--app-accent);
+  outline-offset: 1px;
+}
