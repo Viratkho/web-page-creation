@@ -13,6 +13,7 @@ describe('AI Website Generation & In-Editor AI Assistant', () => {
   });
 
   it('generates distinct tailored composition from natural-language garment prompt without fabricating stats/testimonials', async () => {
+    const progressStages: string[] = [];
     const garmentResult = await generateWebsiteWithAi({
       businessName: 'Apex Knitwear',
       category: 'fashion',
@@ -31,8 +32,16 @@ describe('AI Website Generation & In-Editor AI Assistant', () => {
         background: '#FFFFFF',
         text: '#09090B',
       },
+      typographyPreference: 'editorial-serif',
+      appearancePreference: 'light',
+      visualStyle: 'editorial',
       providerConfig: { provider: 'local-synthesizer' },
+      onProgress: (stage) => progressStages.push(stage),
     });
+
+    expect(progressStages.length).toBeGreaterThanOrEqual(2);
+    expect(garmentResult.project.theme.typography.headingFont).toContain('Playfair Display');
+    expect(garmentResult.project.theme.mode).toBe('light');
 
     const p1 = garmentResult.project;
     expect(p1.theme.colors.accent).toBe('#DC2626');

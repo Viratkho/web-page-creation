@@ -39,6 +39,9 @@ export interface AiColorSelection {
   text: string;
 }
 
+export type AiTypographyPreference = 'auto' | 'modern-sans' | 'editorial-serif' | 'geometric-tech' | 'classic-serif';
+export type AiAppearancePreference = 'auto' | 'light' | 'dark';
+
 export interface AiGenerationInput {
   businessName: string;
   category: BusinessCategoryId;
@@ -49,7 +52,11 @@ export interface AiGenerationInput {
   specialRequirements: string;
   aiPrompt: string;
   colors: AiColorSelection;
+  typographyPreference?: AiTypographyPreference;
+  appearancePreference?: AiAppearancePreference;
+  visualStyle?: DesignPresetId;
   providerConfig: AiProviderConfig;
+  onProgress?: (stage: string, detail: string) => void;
 }
 
 interface AiComposedSectionPlan {
@@ -120,7 +127,8 @@ export function saveAiProviderPrefs(config: AiProviderConfig): void {
 function detectColorsFromPrompt(
   promptLower: string,
   userColors: AiColorSelection,
-  fallbackPreset: DesignPresetId
+  fallbackPreset: DesignPresetId,
+  appearancePreference?: AiAppearancePreference
 ) {
   if (userColors.useCustomColors) {
     const bg = normalizeHex(userColors.background);
@@ -128,7 +136,12 @@ function detectColorsFromPrompt(
     const primary = normalizeHex(userColors.primary);
     const secondary = normalizeHex(userColors.secondary);
     const accent = normalizeHex(userColors.accent);
-    const isDark = getContrastText(bg) === '#FAFAFA';
+    const isDark =
+      appearancePreference === 'dark'
+        ? true
+        : appearancePreference === 'light'
+        ? false
+        : getContrastText(bg) === '#FAFAFA';
     return {
       mode: (isDark ? 'dark' : 'light') as 'dark' | 'light',
       colors: {
@@ -148,6 +161,24 @@ function detectColorsFromPrompt(
   const preset = getPresetById(fallbackPreset);
   const colors = { ...preset.colors };
   let mode = preset.mode;
+
+  if (appearancePreference === 'dark') {
+    mode = 'dark';
+    colors.background = '#09090B';
+    colors.surface = '#111114';
+    colors.text = '#FAFAFA';
+    colors.mutedText = '#A1A1AA';
+    colors.primary = '#FAFAFA';
+    colors.border = '#27272A';
+  } else if (appearancePreference === 'light') {
+    mode = 'light';
+    colors.background = '#FAFAFA';
+    colors.surface = '#FFFFFF';
+    colors.text = '#09090B';
+    colors.mutedText = '#52525B';
+    colors.primary = '#09090B';
+    colors.border = '#E4E4E7';
+  }
 
   if (promptLower.includes('black and white') || promptLower.includes('monochrome')) {
     if (promptLower.includes('dark') || promptLower.includes('black background')) {
@@ -810,11 +841,21 @@ function materializePlanToProject(
   const { mode, colors } = detectColorsFromPrompt(
     `${input.aiPrompt} ${input.specialRequirements}`.toLowerCase(),
     input.colors,
-    plan.presetStyle || cat.defaultPreset
+    input.visualStyle || plan.presetStyle || cat.defaultPreset,
+    input.appearancePreference
   );
 
+  const typPref = input.typographyPreference ?? 'auto';
   const headingFont =
-    plan.typographyTone === 'editorial'
+    typPref === 'editorial-serif'
+      ? FONT_OPTIONS[5].stack
+      : typPref === 'geometric-tech'
+      ? FONT_OPTIONS[3].stack
+      : typPref === 'classic-serif'
+      ? FONT_OPTIONS[8].stack
+      : typPref === 'modern-sans'
+      ? FONT_OPTIONS[1].stack
+      : plan.typographyTone === 'editorial'
       ? FONT_OPTIONS[5].stack
       : plan.typographyTone === 'industrial'
       ? FONT_OPTIONS[3].stack
@@ -822,7 +863,13 @@ function materializePlanToProject(
       ? FONT_OPTIONS[1].stack
       : FONT_OPTIONS[0].stack;
   const bodyFont =
-    plan.typographyTone === 'editorial' ? FONT_OPTIONS[7].stack : FONT_OPTIONS[0].stack;
+    typPref === 'editorial-serif' || typPref === 'classic-serif'
+      ? FONT_OPTIONS[7].stack
+      : typPref === 'modern-sans'
+      ? FONT_OPTIONS[1].stack
+      : plan.typographyTone === 'editorial'
+      ? FONT_OPTIONS[7].stack
+      : FONT_OPTIONS[0].stack;
 
   const heroImage = generateStarterArtwork({
     title: businessName,
@@ -994,7 +1041,7 @@ function materializePlanToProject(
     createdAt: now,
     updatedAt: now,
     theme: {
-      presetId: plan.presetStyle || cat.defaultPreset,
+      presetId: input.visualStyle || plan.presetStyle || cat.defaultPreset,
       mode,
       colors,
       typography: {
@@ -1101,14 +1148,32 @@ function materializePlanToProject(
 export async function generateWebsiteWithAi(
   input: AiGenerationInput
 ): Promise<{ project: WebsiteProject; engineLabel: string }> {
+  input.onProgress?.(
+    'Analyzing description',
+    'Parsing business purpose, required pages, sections, and design preferences...'
+  );
+
   if (input.providerConfig.provider === 'local-synthesizer') {
+    input.onProgress?.(
+      'Composing architecture',
+      'Building layout, navigation, sections, typography, and colour system...'
+    );
     const plan = synthesizePlanFromPrompt(input);
     const engineLabel = 'Local Prompt Synthesizer (Offline)';
+    input.onProgress?.(
+      'Finalizing workspace',
+      'Preparing generated pages and assets for the visual editor...'
+    );
     return {
       project: materializePlanToProject(plan, input, engineLabel),
       engineLabel,
     };
   }
+
+  input.onProgress?.(
+    'Calling AI model',
+    'Generating custom page layouts and content with selected free-tier engine...'
+  );
 
   const systemPrompt = `You are a senior web architect. Return ONLY valid JSON matching this schema:
 {

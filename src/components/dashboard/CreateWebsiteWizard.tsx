@@ -1,5 +1,18 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Loader2, Search, Sparkles, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Loader2,
+  Moon,
+  Palette,
+  Search,
+  Sparkles,
+  Sun,
+  Type,
+  X,
+} from 'lucide-react';
 import {
   BusinessCategoryId,
   DesignPresetId,
@@ -14,20 +27,76 @@ import {
 } from '../../data/categories';
 import { DESIGN_PRESETS } from '../../data/themes';
 import {
+  AiAppearancePreference,
   AiColorSelection,
   AiProviderConfig,
   AiProviderId,
+  AiTypographyPreference,
   generateWebsiteWithAi,
   loadSavedAiProviderPrefs,
   saveAiProviderPrefs,
 } from '../../services/aiWebsiteGenerator';
-import { normalizeHex } from '../../utils/color';
+import { getContrastText, normalizeHex } from '../../utils/color';
 
 interface CreateWebsiteWizardProps {
   open: boolean;
   onClose: () => void;
   onCreate: (project: WebsiteProject) => void;
 }
+
+const QUICK_COLOR_COMBOS: {
+  name: string;
+  colors: Omit<AiColorSelection, 'useCustomColors'>;
+}[] = [
+  {
+    name: 'Monochrome Crimson',
+    colors: {
+      primary: '#09090B',
+      secondary: '#27272A',
+      accent: '#DC2626',
+      background: '#FFFFFF',
+      text: '#09090B',
+    },
+  },
+  {
+    name: 'Obsidian Gold',
+    colors: {
+      primary: '#D4AF37',
+      secondary: '#A68A38',
+      accent: '#E5C158',
+      background: '#09090B',
+      text: '#F5F5F0',
+    },
+  },
+  {
+    name: 'Slate & Cobalt',
+    colors: {
+      primary: '#0F172A',
+      secondary: '#334155',
+      accent: '#2563EB',
+      background: '#F8FAFC',
+      text: '#0F172A',
+    },
+  },
+  {
+    name: 'Forest & Ivory',
+    colors: {
+      primary: '#1E3A2F',
+      secondary: '#4A5D4E',
+      accent: '#059669',
+      background: '#FAF8F5',
+      text: '#1C2420',
+    },
+  },
+];
+
+const PROMPT_CHIPS = [
+  'Split hero layout',
+  'Sticky navigation',
+  'Product gallery',
+  'Enquiry form',
+  'Clean mobile view',
+];
 
 export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
   open,
@@ -47,6 +116,8 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
   const [categoryId, setCategoryId] = useState<BusinessCategoryId>('fashion');
   const [startingDesign, setStartingDesign] = useState<StartingDesignVariant>('editorial');
   const [presetId, setPresetId] = useState<DesignPresetId>('editorial');
+  const [typographyPref, setTypographyPref] = useState<AiTypographyPreference>('auto');
+  const [appearancePref, setAppearancePref] = useState<AiAppearancePreference>('auto');
   const [nameError, setNameError] = useState('');
 
   const [colors, setColors] = useState<AiColorSelection>({
@@ -62,7 +133,22 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
     loadSavedAiProviderPrefs()
   );
   const [aiGenerating, setAiGenerating] = useState(false);
+  const [generationStatus, setGenerationStatus] = useState<{
+    stage: string;
+    detail: string;
+  } | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !aiGenerating) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, aiGenerating, onClose]);
 
   const filteredCategories = useMemo(() => {
     const q = categoryFilter.trim().toLowerCase();
@@ -102,6 +188,9 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
     setAiPrompt('');
     setCategoryFilter('');
     setAiError(null);
+    setGenerationStatus(null);
+    setTypographyPref('auto');
+    setAppearancePref('auto');
     setColors((prev) => ({ ...prev, useCustomColors: false }));
   };
 
@@ -134,7 +223,12 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
     }
     setAiError(null);
     setAiGenerating(true);
+    setGenerationStatus({
+      stage: 'Preparing request',
+      detail: 'Validating website description and design preferences...',
+    });
     saveAiProviderPrefs(providerConfig);
+
     try {
       const { project } = await generateWebsiteWithAi({
         businessName: businessName.trim(),
@@ -149,11 +243,22 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
           websiteDescription.trim() ||
           `Create a professional ${selectedCategory.name} website for ${businessName.trim()}`,
         colors,
+        typographyPreference: typographyPref,
+        appearancePreference: appearancePref,
+        visualStyle: presetId,
         providerConfig,
+        onProgress: (stage, detail) => {
+          setGenerationStatus({ stage, detail });
+        },
+      });
+      setGenerationStatus({
+        stage: 'Ready',
+        detail: `Generated "${project.name}" (${project.pages.length} pages). Opening visual editor...`,
       });
       resetWizard();
       onCreate(project);
     } catch (err) {
+      setGenerationStatus(null);
       setAiError(err instanceof Error ? err.message : 'AI generation failed.');
     } finally {
       setAiGenerating(false);
@@ -171,25 +276,48 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
     }));
   };
 
+  const appendPromptHint = (hint: string) => {
+    setAiPrompt((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return `Include ${hint.toLowerCase()}.`;
+      if (trimmed.toLowerCase().includes(hint.toLowerCase())) return prev;
+      return `${trimmed}${trimmed.endsWith('.') ? '' : '.'} Include ${hint.toLowerCase()}.`;
+    });
+  };
+
+  const previewBg = colors.useCustomColors
+    ? normalizeHex(colors.background)
+    : appearancePref === 'dark'
+    ? '#09090B'
+    : appearancePref === 'light'
+    ? '#FAFAFA'
+    : getContrastText(colors.background) === '#FAFAFA'
+    ? '#09090B'
+    : '#FAFAFA';
+  const previewText = colors.useCustomColors
+    ? normalizeHex(colors.text)
+    : getContrastText(previewBg);
+  const previewAccent = normalizeHex(colors.accent);
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4"
       style={{ backgroundColor: 'rgba(9, 9, 11, 0.78)' }}
       role="dialog"
       aria-modal="true"
       aria-label="Create New Website"
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border shadow-2xl"
+        className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border shadow-2xl transition-all duration-150"
         style={{
           backgroundColor: 'var(--app-surface)',
           borderColor: 'var(--app-border)',
           color: 'var(--app-text)',
         }}
       >
-        {/* Header */}
+        {/* Header with step pills */}
         <div
-          className="flex items-center justify-between border-b px-6 py-4"
+          className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5 sm:px-6"
           style={{ borderColor: 'var(--app-border)' }}
         >
           <div>
@@ -197,29 +325,51 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
             <p className="mt-0.5 text-xs" style={{ color: 'var(--app-text-muted)' }}>
               Step {step} of 3 —{' '}
               {step === 1
-                ? 'Business info & AI website description'
+                ? 'Website description & requirements'
                 : step === 2
-                ? 'Select business category & colour palette'
-                : 'Generate with AI or choose starting design'}
+                ? 'Industry, colours, typography & visual style'
+                : 'AI website generation & starting workspace'}
             </p>
           </div>
           <div className="flex items-center gap-3">
-            <div className="hidden items-center gap-1.5 sm:flex">
-              {[1, 2, 3].map((n) => (
-                <span
-                  key={n}
-                  className="h-1.5 w-8 rounded-full transition-colors"
-                  style={{
-                    backgroundColor:
-                      step >= n ? 'var(--app-accent)' : 'var(--app-border-strong)',
-                  }}
-                />
-              ))}
+            <div className="hidden items-center gap-1.5 sm:flex" aria-label="Wizard progress">
+              {[
+                [1, 'Describe'],
+                [2, 'Design'],
+                [3, 'Generate'],
+              ].map(([n, label]) => {
+                const num = n as 1 | 2 | 3;
+                const active = step === num;
+                const done = step > num;
+                return (
+                  <span
+                    key={num}
+                    className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors"
+                    style={{
+                      borderColor: active || done ? 'var(--app-accent)' : 'var(--app-border)',
+                      backgroundColor: active
+                        ? 'var(--app-accent)'
+                        : done
+                        ? 'var(--app-accent-soft)'
+                        : 'transparent',
+                      color: active
+                        ? '#FFFFFF'
+                        : done
+                        ? 'var(--app-accent)'
+                        : 'var(--app-text-muted)',
+                    }}
+                  >
+                    {done && <Check className="h-3 w-3" />}
+                    {label}
+                  </span>
+                );
+              })}
             </div>
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md p-1.5 hover:opacity-80"
+              disabled={aiGenerating}
+              className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-md p-1.5 hover:opacity-80 disabled:opacity-40"
               style={{ color: 'var(--app-text-muted)' }}
               aria-label="Close creation wizard"
             >
@@ -229,7 +379,8 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="flex-1 overflow-y-auto p-5 sm:p-6">
+          {/* STEP 1 — WEBSITE DESCRIPTION */}
           {step === 1 && (
             <div className="mx-auto max-w-2xl space-y-4">
               <div>
@@ -253,7 +404,7 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                     if (e.key === 'Enter') handleNextFromStep1();
                   }}
                   placeholder="e.g., Atelier Solis, Apex Garments, Oakwood Pharmacy"
-                  className="mt-1.5 w-full rounded-lg border px-3.5 py-2 text-sm"
+                  className="mt-1.5 w-full rounded-lg border px-3.5 py-2.5 text-sm transition-colors"
                   style={{
                     backgroundColor: 'var(--app-surface-elevated)',
                     borderColor: nameError ? 'var(--app-danger)' : 'var(--app-border-strong)',
@@ -261,7 +412,7 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                   }}
                 />
                 {nameError && (
-                  <p className="mt-1.5 text-xs" style={{ color: 'var(--app-danger)' }}>
+                  <p className="mt-1.5 text-xs font-medium" style={{ color: 'var(--app-danger)' }}>
                     {nameError}
                   </p>
                 )}
@@ -271,7 +422,7 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                 <div>
                   <label
                     htmlFor="wizard-site-desc"
-                    className="block text-[11px] font-semibold"
+                    className="block text-xs font-medium"
                     style={{ color: 'var(--app-text-muted)' }}
                   >
                     Description of the Website
@@ -281,7 +432,7 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                     type="text"
                     value={websiteDescription}
                     onChange={(e) => setWebsiteDescription(e.target.value)}
-                    placeholder="What your business offers and website goal"
+                    placeholder="Business purpose and core offerings"
                     className="mt-1 w-full rounded-lg border px-3 py-2 text-xs"
                     style={{
                       backgroundColor: 'var(--app-surface-elevated)',
@@ -293,7 +444,7 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                 <div>
                   <label
                     htmlFor="wizard-target-audience"
-                    className="block text-[11px] font-semibold"
+                    className="block text-xs font-medium"
                     style={{ color: 'var(--app-text-muted)' }}
                   >
                     Target Audience
@@ -303,7 +454,7 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                     type="text"
                     value={targetAudience}
                     onChange={(e) => setTargetAudience(e.target.value)}
-                    placeholder="e.g., Wholesale apparel buyers, local diners"
+                    placeholder="e.g., Wholesale apparel buyers, local families"
                     className="mt-1 w-full rounded-lg border px-3 py-2 text-xs"
                     style={{
                       backgroundColor: 'var(--app-surface-elevated)',
@@ -318,7 +469,7 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                 <div>
                   <label
                     htmlFor="wizard-req-pages"
-                    className="block text-[11px] font-semibold"
+                    className="block text-xs font-medium"
                     style={{ color: 'var(--app-text-muted)' }}
                   >
                     Required Pages
@@ -340,7 +491,7 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                 <div>
                   <label
                     htmlFor="wizard-req-sections"
-                    className="block text-[11px] font-semibold"
+                    className="block text-xs font-medium"
                     style={{ color: 'var(--app-text-muted)' }}
                   >
                     Required Sections
@@ -364,10 +515,10 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
               <div>
                 <label
                   htmlFor="wizard-special-req"
-                  className="block text-[11px] font-semibold"
+                  className="block text-xs font-medium"
                   style={{ color: 'var(--app-text-muted)' }}
                 >
-                  Special Requirements
+                  Special Requirements & Features
                 </label>
                 <input
                   id="wizard-special-req"
@@ -385,7 +536,7 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
               </div>
 
               <div>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label
                     htmlFor="wizard-ai-prompt"
                     className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider"
@@ -395,7 +546,7 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                     AI Website Description (Natural Language)
                   </label>
                   <span className="text-[11px]" style={{ color: 'var(--app-text-subtle)' }}>
-                    Optional for manual setup, used by AI generator
+                    Optional for manual setup; drives AI layout & section composition
                   </span>
                 </div>
                 <textarea
@@ -411,12 +562,34 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                     color: 'var(--app-text)',
                   }}
                 />
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px]" style={{ color: 'var(--app-text-muted)' }}>
+                    Quick add:
+                  </span>
+                  {PROMPT_CHIPS.map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => appendPromptHint(chip)}
+                      className="rounded-full border px-2.5 py-1 text-[11px] transition-colors hover:opacity-85"
+                      style={{
+                        borderColor: 'var(--app-border)',
+                        backgroundColor: 'var(--app-surface-elevated)',
+                        color: 'var(--app-text)',
+                      }}
+                    >
+                      + {chip}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           )}
 
+          {/* STEP 2 — INDUSTRY & DESIGN PREFERENCES */}
           {step === 2 && (
             <div className="space-y-6">
+              {/* 24 Industries */}
               <div>
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                   <div className="relative flex-1 min-w-[220px]">
@@ -442,7 +615,7 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                   </span>
                 </div>
 
-                <div className="grid max-h-60 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid max-h-52 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
                   {filteredCategories.map((cat) => {
                     const selected = cat.id === categoryId;
                     return (
@@ -476,22 +649,25 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                 </div>
               </div>
 
-              {/* Colour Selection */}
+              {/* Design Preferences: Colours + Typography + Appearance + Style */}
               <div
-                className="rounded-xl border p-4"
+                className="rounded-xl border p-4 space-y-4"
                 style={{
                   borderColor: 'var(--app-border)',
                   backgroundColor: 'var(--app-surface-elevated)',
                 }}
               >
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-xs font-semibold uppercase tracking-wider">
-                      Colour Selection
-                    </h3>
-                    <p className="text-[11px]" style={{ color: 'var(--app-text-muted)' }}>
-                      Pick your exact brand colours and HEX codes for AI or starter generation.
-                    </p>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <Palette className="h-4 w-4" style={{ color: 'var(--app-accent)' }} />
+                    <div>
+                      <h3 className="text-xs font-semibold uppercase tracking-wider">
+                        Colour & Design Preferences
+                      </h3>
+                      <p className="text-[11px]" style={{ color: 'var(--app-text-muted)' }}>
+                        Select custom brand colours, typography voice, and light/dark appearance.
+                      </p>
+                    </div>
                   </div>
                   <label className="inline-flex items-center gap-2 text-xs font-medium">
                     <input
@@ -505,6 +681,56 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                   </label>
                 </div>
 
+                {/* Quick harmony swatches + mini contrast bar */}
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-2.5" style={{ borderColor: 'var(--app-border)', backgroundColor: 'var(--app-surface)' }}>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-[11px] font-medium" style={{ color: 'var(--app-text-muted)' }}>
+                      Quick Harmonies:
+                    </span>
+                    {QUICK_COLOR_COMBOS.map((combo) => (
+                      <button
+                        key={combo.name}
+                        type="button"
+                        onClick={() =>
+                          setColors({ useCustomColors: true, ...combo.colors })
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition-colors hover:opacity-85"
+                        style={{
+                          borderColor: 'var(--app-border)',
+                          backgroundColor: 'var(--app-surface-elevated)',
+                        }}
+                      >
+                        <span
+                          className="h-2.5 w-2.5 rounded-full border"
+                          style={{ backgroundColor: combo.colors.background, borderColor: 'var(--app-border-strong)' }}
+                        />
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: combo.colors.accent }}
+                        />
+                        <span>{combo.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div
+                    className="flex items-center gap-2 rounded-md border px-2.5 py-1 text-[11px] font-semibold"
+                    style={{
+                      backgroundColor: previewBg,
+                      color: previewText,
+                      borderColor: 'var(--app-border-strong)',
+                    }}
+                  >
+                    <span>Sample</span>
+                    <span
+                      className="rounded px-1.5 py-0.5 text-[10px] text-white"
+                      style={{ backgroundColor: previewAccent }}
+                    >
+                      CTA
+                    </span>
+                  </div>
+                </div>
+
+                {/* 5 Colour Pickers + HEX Inputs */}
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
                   {(
                     [
@@ -517,11 +743,11 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                   ).map(([key, label]) => (
                     <div
                       key={key}
-                      className="rounded-lg border p-2"
+                      className="rounded-lg border p-2.5"
                       style={{ borderColor: 'var(--app-border)', backgroundColor: 'var(--app-surface)' }}
                     >
                       <div className="mb-1.5 flex items-center justify-between">
-                        <span className="text-[10px] font-semibold" style={{ color: 'var(--app-text-muted)' }}>
+                        <span className="text-[11px] font-semibold" style={{ color: 'var(--app-text-muted)' }}>
                           {label}
                         </span>
                         <input
@@ -529,7 +755,7 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                           aria-label={`${label} colour picker`}
                           value={normalizeHex(colors[key])}
                           onChange={(e) => updateColorField(key, e.target.value.toUpperCase())}
-                          className="h-5 w-6 cursor-pointer rounded"
+                          className="h-6 w-7 cursor-pointer rounded border-0 bg-transparent"
                         />
                       </div>
                       <input
@@ -537,7 +763,7 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                         aria-label={`${label} HEX`}
                         value={colors[key]}
                         onChange={(e) => updateColorField(key, e.target.value)}
-                        className="w-full rounded border px-1.5 py-1 font-mono text-[10px]"
+                        className="w-full rounded border px-2 py-1 font-mono text-[11px]"
                         style={{
                           borderColor: 'var(--app-border)',
                           backgroundColor: 'var(--app-surface-elevated)',
@@ -547,15 +773,100 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                     </div>
                   ))}
                 </div>
+
+                {/* Typography, Light/Dark Appearance, Overall Visual Style */}
+                <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-3">
+                  <label className="block text-[11px] font-medium" style={{ color: 'var(--app-text-muted)' }}>
+                    <span className="inline-flex items-center gap-1">
+                      <Type className="h-3.5 w-3.5" />
+                      Typography Preference
+                    </span>
+                    <select
+                      aria-label="Typography Preference"
+                      value={typographyPref}
+                      onChange={(e) =>
+                        setTypographyPref(e.target.value as AiTypographyPreference)
+                      }
+                      className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-xs"
+                      style={{
+                        borderColor: 'var(--app-border)',
+                        backgroundColor: 'var(--app-surface)',
+                        color: 'var(--app-text)',
+                      }}
+                    >
+                      <option value="auto">Auto (Match Prompt & Industry)</option>
+                      <option value="modern-sans">Modern Sans (Clean & Crisp)</option>
+                      <option value="editorial-serif">Editorial Serif (Playfair + Lora)</option>
+                      <option value="geometric-tech">Geometric Display (Space Grotesk)</option>
+                      <option value="classic-serif">Classic Serif (Merriweather)</option>
+                    </select>
+                  </label>
+
+                  <div>
+                    <span className="block text-[11px] font-medium" style={{ color: 'var(--app-text-muted)' }}>
+                      Website Appearance
+                    </span>
+                    <div
+                      className="mt-1 grid grid-cols-3 gap-1 rounded-lg border p-1"
+                      style={{ borderColor: 'var(--app-border)', backgroundColor: 'var(--app-surface)' }}
+                    >
+                      {(
+                        [
+                          ['auto', 'Auto', null],
+                          ['light', 'Light', <Sun className="h-3 w-3" key="s" />],
+                          ['dark', 'Dark', <Moon className="h-3 w-3" key="m" />],
+                        ] as const
+                      ).map(([mode, lbl, icon]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setAppearancePref(mode)}
+                          className="inline-flex items-center justify-center gap-1 rounded py-1 text-[11px] font-medium"
+                          style={{
+                            backgroundColor:
+                              appearancePref === mode ? 'var(--app-accent-soft)' : 'transparent',
+                            color:
+                              appearancePref === mode ? 'var(--app-accent)' : 'var(--app-text-muted)',
+                          }}
+                        >
+                          {icon}
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <label className="block text-[11px] font-medium" style={{ color: 'var(--app-text-muted)' }}>
+                    Overall Visual Style
+                    <select
+                      aria-label="Overall Visual Style"
+                      value={presetId}
+                      onChange={(e) => setPresetId(e.target.value as DesignPresetId)}
+                      className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-xs"
+                      style={{
+                        borderColor: 'var(--app-border)',
+                        backgroundColor: 'var(--app-surface)',
+                        color: 'var(--app-text)',
+                      }}
+                    >
+                      {DESIGN_PRESETS.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} — {p.description.slice(0, 34)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
               </div>
             </div>
           )}
 
+          {/* STEP 3 — AI GENERATION & STARTING WORKSPACE */}
           {step === 3 && (
             <div className="space-y-6">
-              {/* AI Generator Section */}
+              {/* AI Generator Card */}
               <div
-                className="rounded-xl border p-4 space-y-3"
+                className="rounded-xl border p-4 sm:p-5 space-y-3.5"
                 style={{
                   borderColor: 'var(--app-accent)',
                   backgroundColor: 'var(--app-accent-soft)',
@@ -563,19 +874,19 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                    <div className="flex items-center gap-1.5 text-sm font-bold">
                       <Sparkles className="h-4 w-4" style={{ color: 'var(--app-accent)' }} />
                       AI Website Generator
                     </div>
-                    <p className="mt-0.5 text-[11px]" style={{ color: 'var(--app-text-muted)' }}>
-                      Composes a custom layout, navigation, sections, typography, media, and responsive rules from your description.
+                    <p className="mt-0.5 text-xs" style={{ color: 'var(--app-text-muted)' }}>
+                      Generates a customized layout, navigation, sections, typography, colour palette, and responsive rules inside the visual editor.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={handleGenerateWithAi}
                     disabled={aiGenerating}
-                    className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
                     style={{ backgroundColor: 'var(--app-accent)' }}
                   >
                     {aiGenerating ? (
@@ -587,8 +898,28 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                   </button>
                 </div>
 
+                {/* Generation Progress / Status Banner */}
+                {generationStatus && (
+                  <div
+                    className="flex items-center gap-3 rounded-lg border px-3.5 py-2.5 text-xs"
+                    style={{
+                      borderColor: 'var(--app-border-strong)',
+                      backgroundColor: 'var(--app-surface)',
+                    }}
+                    role="status"
+                  >
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin" style={{ color: 'var(--app-accent)' }} />
+                    <div>
+                      <div className="font-semibold">{generationStatus.stage}</div>
+                      <div className="text-[11px]" style={{ color: 'var(--app-text-muted)' }}>
+                        {generationStatus.detail}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  <label className="block text-[11px]" style={{ color: 'var(--app-text-muted)' }}>
+                  <label className="block text-[11px] font-medium" style={{ color: 'var(--app-text-muted)' }}>
                     AI Engine (100% Free Options)
                     <select
                       value={providerConfig.provider}
@@ -598,6 +929,7 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                           provider: e.target.value as AiProviderId,
                         }))
                       }
+                      disabled={aiGenerating}
                       className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-xs"
                       style={{
                         borderColor: 'var(--app-border-strong)',
@@ -621,7 +953,7 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                   </label>
 
                   {(providerConfig.provider === 'gemini' || providerConfig.provider === 'groq') && (
-                    <label className="block text-[11px]" style={{ color: 'var(--app-text-muted)' }}>
+                    <label className="block text-[11px] font-medium" style={{ color: 'var(--app-text-muted)' }}>
                       Free-Tier API Key (Stored Locally Only)
                       <input
                         type="password"
@@ -645,7 +977,7 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                   )}
 
                   {providerConfig.provider === 'ollama' && (
-                    <label className="block text-[11px]" style={{ color: 'var(--app-text-muted)' }}>
+                    <label className="block text-[11px] font-medium" style={{ color: 'var(--app-text-muted)' }}>
                       Ollama Model Name
                       <input
                         type="text"
@@ -665,7 +997,7 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                   )}
                 </div>
 
-                <p className="text-[10px]" style={{ color: 'var(--app-text-muted)' }}>
+                <p className="text-[11px]" style={{ color: 'var(--app-text-muted)' }}>
                   {providerConfig.provider === 'local-synthesizer'
                     ? 'Disclosure: Local Prompt Synthesizer composes bespoke layouts and copy offline without an external LLM or API key. Select Gemini, Groq, or Ollama above to run an LLM.'
                     : providerConfig.provider === 'ollama'
@@ -674,12 +1006,22 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                 </p>
 
                 {aiError && (
-                  <p className="text-xs font-medium" style={{ color: 'var(--app-danger)' }}>
-                    {aiError}
-                  </p>
+                  <div
+                    className="flex items-start gap-2 rounded-lg border px-3 py-2 text-xs"
+                    style={{
+                      borderColor: 'var(--app-danger)',
+                      backgroundColor: 'var(--app-surface)',
+                      color: 'var(--app-danger)',
+                    }}
+                    role="alert"
+                  >
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{aiError}</span>
+                  </div>
                 )}
               </div>
 
+              {/* Manual Starting Design fallback preserved */}
               <div>
                 <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--app-text-muted)' }}>
                   Or Choose Standard Starting Structure for {selectedCategory.name}
@@ -765,7 +1107,7 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
 
         {/* Footer */}
         <div
-          className="flex items-center justify-between border-t px-6 py-4"
+          className="flex items-center justify-between border-t px-5 py-3.5 sm:px-6"
           style={{ borderColor: 'var(--app-border)', backgroundColor: 'var(--app-surface-elevated)' }}
         >
           <div>
@@ -773,7 +1115,8 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
               <button
                 type="button"
                 onClick={() => setStep((s) => (s === 3 ? 2 : 1))}
-                className="inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-medium"
+                disabled={aiGenerating}
+                className="inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-medium disabled:opacity-40"
                 style={{
                   borderColor: 'var(--app-border-strong)',
                   backgroundColor: 'var(--app-surface)',
@@ -789,7 +1132,8 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg px-3.5 py-2 text-xs font-medium"
+              disabled={aiGenerating}
+              className="rounded-lg px-3.5 py-2 text-xs font-medium disabled:opacity-40"
               style={{ color: 'var(--app-text-muted)' }}
             >
               Cancel
@@ -820,7 +1164,8 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
               <button
                 type="button"
                 onClick={handleFinishManual}
-                className="inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-xs font-semibold"
+                disabled={aiGenerating}
+                className="inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-xs font-semibold disabled:opacity-40"
                 style={{
                   borderColor: 'var(--app-border-strong)',
                   backgroundColor: 'var(--app-surface)',

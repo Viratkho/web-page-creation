@@ -91,3 +91,14 @@ textarea:focus-visible {
   outline: 2px solid var(--app-accent);
   outline-offset: 1px;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin {
+    animation-duration: 2.5s;
+  }
+  .transition-all,
+  .transition-transform {
+    transition-property: opacity, background-color, border-color, color;
+    transition-duration: 150ms;
+  }
+}
