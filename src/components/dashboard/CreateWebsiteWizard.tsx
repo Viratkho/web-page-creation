@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Search, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Loader2, Search, Sparkles, X } from 'lucide-react';
 import {
   BusinessCategoryId,
   DesignPresetId,
@@ -13,6 +13,15 @@ import {
   getCategoryTemplate,
 } from '../../data/categories';
 import { DESIGN_PRESETS } from '../../data/themes';
+import {
+  AiColorSelection,
+  AiProviderConfig,
+  AiProviderId,
+  generateWebsiteWithAi,
+  loadSavedAiProviderPrefs,
+  saveAiProviderPrefs,
+} from '../../services/aiWebsiteGenerator';
+import { normalizeHex } from '../../utils/color';
 
 interface CreateWebsiteWizardProps {
   open: boolean;
@@ -27,11 +36,33 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
 }) => {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [businessName, setBusinessName] = useState('');
+  const [websiteDescription, setWebsiteDescription] = useState('');
+  const [targetAudience, setTargetAudience] = useState('');
+  const [requiredPages, setRequiredPages] = useState('');
+  const [requiredSections, setRequiredSections] = useState('');
+  const [specialRequirements, setSpecialRequirements] = useState('');
+  const [aiPrompt, setAiPrompt] = useState('');
+
   const [categoryFilter, setCategoryFilter] = useState('');
   const [categoryId, setCategoryId] = useState<BusinessCategoryId>('fashion');
   const [startingDesign, setStartingDesign] = useState<StartingDesignVariant>('editorial');
   const [presetId, setPresetId] = useState<DesignPresetId>('editorial');
   const [nameError, setNameError] = useState('');
+
+  const [colors, setColors] = useState<AiColorSelection>({
+    useCustomColors: false,
+    primary: '#09090B',
+    secondary: '#27272A',
+    accent: '#DC2626',
+    background: '#FFFFFF',
+    text: '#09090B',
+  });
+
+  const [providerConfig, setProviderConfig] = useState<AiProviderConfig>(() =>
+    loadSavedAiProviderPrefs()
+  );
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   const filteredCategories = useMemo(() => {
     const q = categoryFilter.trim().toLowerCase();
@@ -60,18 +91,84 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
     setStep(2);
   };
 
-  const handleFinish = () => {
+  const resetWizard = () => {
+    setStep(1);
+    setBusinessName('');
+    setWebsiteDescription('');
+    setTargetAudience('');
+    setRequiredPages('');
+    setRequiredSections('');
+    setSpecialRequirements('');
+    setAiPrompt('');
+    setCategoryFilter('');
+    setAiError(null);
+    setColors((prev) => ({ ...prev, useCustomColors: false }));
+  };
+
+  const handleFinishManual = () => {
     const project = createNewProject({
       name: businessName.trim() || selectedCategory.name,
       category: categoryId,
       startingDesign,
       presetId,
     });
-    // Reset wizard state for next run
-    setStep(1);
-    setBusinessName('');
-    setCategoryFilter('');
+    if (colors.useCustomColors) {
+      project.theme.colors = {
+        ...project.theme.colors,
+        primary: normalizeHex(colors.primary),
+        secondary: normalizeHex(colors.secondary),
+        accent: normalizeHex(colors.accent),
+        background: normalizeHex(colors.background),
+        text: normalizeHex(colors.text),
+      };
+    }
+    resetWizard();
     onCreate(project);
+  };
+
+  const handleGenerateWithAi = async () => {
+    if (!businessName.trim()) {
+      setStep(1);
+      setNameError('Enter a business or website name to continue.');
+      return;
+    }
+    setAiError(null);
+    setAiGenerating(true);
+    saveAiProviderPrefs(providerConfig);
+    try {
+      const { project } = await generateWebsiteWithAi({
+        businessName: businessName.trim(),
+        category: categoryId,
+        websiteDescription,
+        targetAudience,
+        requiredPages,
+        requiredSections,
+        specialRequirements,
+        aiPrompt:
+          aiPrompt.trim() ||
+          websiteDescription.trim() ||
+          `Create a professional ${selectedCategory.name} website for ${businessName.trim()}`,
+        colors,
+        providerConfig,
+      });
+      resetWizard();
+      onCreate(project);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'AI generation failed.');
+    } finally {
+      setAiGenerating(false);
+    }
+  };
+
+  const updateColorField = (
+    key: 'primary' | 'secondary' | 'accent' | 'background' | 'text',
+    value: string
+  ) => {
+    setColors((prev) => ({
+      ...prev,
+      useCustomColors: true,
+      [key]: value,
+    }));
   };
 
   return (
@@ -100,10 +197,10 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
             <p className="mt-0.5 text-xs" style={{ color: 'var(--app-text-muted)' }}>
               Step {step} of 3 —{' '}
               {step === 1
-                ? 'Name your website'
+                ? 'Business info & AI website description'
                 : step === 2
-                ? 'Select business category (24 industries)'
-                : 'Choose starting layout & design preset'}
+                ? 'Select business category & colour palette'
+                : 'Generate with AI or choose starting design'}
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -134,59 +231,58 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6">
           {step === 1 && (
-            <div className="mx-auto max-w-lg py-6">
-              <label
-                htmlFor="wizard-site-name"
-                className="block text-xs font-semibold uppercase tracking-wider"
-                style={{ color: 'var(--app-text-muted)' }}
-              >
-                Business or Website Name
-              </label>
-              <input
-                id="wizard-site-name"
-                type="text"
-                autoFocus
-                value={businessName}
-                onChange={(e) => {
-                  setBusinessName(e.target.value);
-                  if (nameError) setNameError('');
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleNextFromStep1();
-                }}
-                placeholder="e.g., Atelier Solis, Oakwood Pharmacy, Northwind Studio"
-                className="mt-2 w-full rounded-lg border px-3.5 py-2.5 text-sm"
-                style={{
-                  backgroundColor: 'var(--app-surface-elevated)',
-                  borderColor: nameError ? 'var(--app-danger)' : 'var(--app-border-strong)',
-                  color: 'var(--app-text)',
-                }}
-              />
-              {nameError && (
-                <p className="mt-2 text-xs" style={{ color: 'var(--app-danger)' }}>
-                  {nameError}
-                </p>
-              )}
-              <p className="mt-3 text-xs leading-relaxed" style={{ color: 'var(--app-text-muted)' }}>
-                This name appears in your navigation bar, hero copy, page titles, and exported HTML package. You can rename it at any time.
-              </p>
-            </div>
-          )}
+            <div className="mx-auto max-w-2xl space-y-4">
+              <div>
+                <label
+                  htmlFor="wizard-site-name"
+                  className="block text-xs font-semibold uppercase tracking-wider"
+                  style={{ color: 'var(--app-text-muted)' }}
+                >
+                  Business or Website Name
+                </label>
+                <input
+                  id="wizard-site-name"
+                  type="text"
+                  autoFocus
+                  value={businessName}
+                  onChange={(e) => {
+                    setBusinessName(e.target.value);
+                    if (nameError) setNameError('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleNextFromStep1();
+                  }}
+                  placeholder="e.g., Atelier Solis, Apex Garments, Oakwood Pharmacy"
+                  className="mt-1.5 w-full rounded-lg border px-3.5 py-2 text-sm"
+                  style={{
+                    backgroundColor: 'var(--app-surface-elevated)',
+                    borderColor: nameError ? 'var(--app-danger)' : 'var(--app-border-strong)',
+                    color: 'var(--app-text)',
+                  }}
+                />
+                {nameError && (
+                  <p className="mt-1.5 text-xs" style={{ color: 'var(--app-danger)' }}>
+                    {nameError}
+                  </p>
+                )}
+              </div>
 
-          {step === 2 && (
-            <div>
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="relative flex-1 min-w-[220px]">
-                  <Search
-                    className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2"
-                    style={{ color: 'var(--app-text-subtle)' }}
-                  />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="wizard-site-desc"
+                    className="block text-[11px] font-semibold"
+                    style={{ color: 'var(--app-text-muted)' }}
+                  >
+                    Description of the Website
+                  </label>
                   <input
+                    id="wizard-site-desc"
                     type="text"
-                    value={categoryFilter}
-                    onChange={(e) => setCategoryFilter(e.target.value)}
-                    placeholder="Filter 24 business categories..."
-                    className="w-full rounded-lg border py-2 pl-9 pr-3 text-xs"
+                    value={websiteDescription}
+                    onChange={(e) => setWebsiteDescription(e.target.value)}
+                    placeholder="What your business offers and website goal"
+                    className="mt-1 w-full rounded-lg border px-3 py-2 text-xs"
                     style={{
                       backgroundColor: 'var(--app-surface-elevated)',
                       borderColor: 'var(--app-border)',
@@ -194,51 +290,399 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
                     }}
                   />
                 </div>
-                <span className="text-xs tabular-nums" style={{ color: 'var(--app-text-muted)' }}>
-                  {filteredCategories.length} of {BUSINESS_CATEGORIES.length} industries
-                </span>
+                <div>
+                  <label
+                    htmlFor="wizard-target-audience"
+                    className="block text-[11px] font-semibold"
+                    style={{ color: 'var(--app-text-muted)' }}
+                  >
+                    Target Audience
+                  </label>
+                  <input
+                    id="wizard-target-audience"
+                    type="text"
+                    value={targetAudience}
+                    onChange={(e) => setTargetAudience(e.target.value)}
+                    placeholder="e.g., Wholesale apparel buyers, local diners"
+                    className="mt-1 w-full rounded-lg border px-3 py-2 text-xs"
+                    style={{
+                      backgroundColor: 'var(--app-surface-elevated)',
+                      borderColor: 'var(--app-border)',
+                      color: 'var(--app-text)',
+                    }}
+                  />
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                {filteredCategories.map((cat) => {
-                  const selected = cat.id === categoryId;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => handleSelectCategory(cat.id)}
-                      className="flex flex-col items-start rounded-lg border p-3.5 text-left transition-colors"
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="wizard-req-pages"
+                    className="block text-[11px] font-semibold"
+                    style={{ color: 'var(--app-text-muted)' }}
+                  >
+                    Required Pages
+                  </label>
+                  <input
+                    id="wizard-req-pages"
+                    type="text"
+                    value={requiredPages}
+                    onChange={(e) => setRequiredPages(e.target.value)}
+                    placeholder="e.g., Home, Services, Gallery, Contact"
+                    className="mt-1 w-full rounded-lg border px-3 py-2 text-xs"
+                    style={{
+                      backgroundColor: 'var(--app-surface-elevated)',
+                      borderColor: 'var(--app-border)',
+                      color: 'var(--app-text)',
+                    }}
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="wizard-req-sections"
+                    className="block text-[11px] font-semibold"
+                    style={{ color: 'var(--app-text-muted)' }}
+                  >
+                    Required Sections
+                  </label>
+                  <input
+                    id="wizard-req-sections"
+                    type="text"
+                    value={requiredSections}
+                    onChange={(e) => setRequiredSections(e.target.value)}
+                    placeholder="e.g., Manufacturing, Stitching, Materials, Enquiry"
+                    className="mt-1 w-full rounded-lg border px-3 py-2 text-xs"
+                    style={{
+                      backgroundColor: 'var(--app-surface-elevated)',
+                      borderColor: 'var(--app-border)',
+                      color: 'var(--app-text)',
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="wizard-special-req"
+                  className="block text-[11px] font-semibold"
+                  style={{ color: 'var(--app-text-muted)' }}
+                >
+                  Special Requirements
+                </label>
+                <input
+                  id="wizard-special-req"
+                  type="text"
+                  value={specialRequirements}
+                  onChange={(e) => setSpecialRequirements(e.target.value)}
+                  placeholder="e.g., Bulk order enquiry focus, sticky header, clean mobile view"
+                  className="mt-1 w-full rounded-lg border px-3 py-2 text-xs"
+                  style={{
+                    backgroundColor: 'var(--app-surface-elevated)',
+                    borderColor: 'var(--app-border)',
+                    color: 'var(--app-text)',
+                  }}
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="wizard-ai-prompt"
+                    className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider"
+                    style={{ color: 'var(--app-text-muted)' }}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" style={{ color: 'var(--app-accent)' }} />
+                    AI Website Description (Natural Language)
+                  </label>
+                  <span className="text-[11px]" style={{ color: 'var(--app-text-subtle)' }}>
+                    Optional for manual setup, used by AI generator
+                  </span>
+                </div>
+                <textarea
+                  id="wizard-ai-prompt"
+                  rows={4}
+                  value={aiPrompt}
+                  onChange={(e) => setAiPrompt(e.target.value)}
+                  placeholder="Describe the website you want in natural language. Example: Create a professional garment manufacturing website for bulk clothing orders. Include our manufacturing services, stitching services, materials, product gallery, company information and enquiry form. Use a premium black and white design with red accents."
+                  className="mt-1.5 w-full rounded-lg border px-3.5 py-2.5 text-xs leading-relaxed"
+                  style={{
+                    backgroundColor: 'var(--app-surface-elevated)',
+                    borderColor: 'var(--app-border-strong)',
+                    color: 'var(--app-text)',
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="space-y-6">
+              <div>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="relative flex-1 min-w-[220px]">
+                    <Search
+                      className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2"
+                      style={{ color: 'var(--app-text-subtle)' }}
+                    />
+                    <input
+                      type="text"
+                      value={categoryFilter}
+                      onChange={(e) => setCategoryFilter(e.target.value)}
+                      placeholder="Filter 24 business categories..."
+                      className="w-full rounded-lg border py-2 pl-9 pr-3 text-xs"
                       style={{
-                        borderColor: selected ? 'var(--app-accent)' : 'var(--app-border)',
-                        backgroundColor: selected
-                          ? 'var(--app-accent-soft)'
-                          : 'var(--app-surface-elevated)',
+                        backgroundColor: 'var(--app-surface-elevated)',
+                        borderColor: 'var(--app-border)',
+                        color: 'var(--app-text)',
                       }}
-                    >
-                      <div className="flex w-full items-center justify-between gap-2">
-                        <span className="text-xs font-semibold">{cat.name}</span>
-                        {selected && (
-                          <Check className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--app-accent)' }} />
-                        )}
-                      </div>
-                      <span
-                        className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed"
-                        style={{ color: 'var(--app-text-muted)' }}
+                    />
+                  </div>
+                  <span className="text-xs tabular-nums" style={{ color: 'var(--app-text-muted)' }}>
+                    {filteredCategories.length} of {BUSINESS_CATEGORIES.length} industries
+                  </span>
+                </div>
+
+                <div className="grid max-h-60 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+                  {filteredCategories.map((cat) => {
+                    const selected = cat.id === categoryId;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => handleSelectCategory(cat.id)}
+                        className="flex flex-col items-start rounded-lg border p-3 text-left transition-colors"
+                        style={{
+                          borderColor: selected ? 'var(--app-accent)' : 'var(--app-border)',
+                          backgroundColor: selected
+                            ? 'var(--app-accent-soft)'
+                            : 'var(--app-surface-elevated)',
+                        }}
                       >
-                        {cat.tagline}
-                      </span>
-                    </button>
-                  );
-                })}
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <span className="text-xs font-semibold">{cat.name}</span>
+                          {selected && (
+                            <Check className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--app-accent)' }} />
+                          )}
+                        </div>
+                        <span
+                          className="mt-1 line-clamp-2 text-[11px] leading-relaxed"
+                          style={{ color: 'var(--app-text-muted)' }}
+                        >
+                          {cat.tagline}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Colour Selection */}
+              <div
+                className="rounded-xl border p-4"
+                style={{
+                  borderColor: 'var(--app-border)',
+                  backgroundColor: 'var(--app-surface-elevated)',
+                }}
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider">
+                      Colour Selection
+                    </h3>
+                    <p className="text-[11px]" style={{ color: 'var(--app-text-muted)' }}>
+                      Pick your exact brand colours and HEX codes for AI or starter generation.
+                    </p>
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-xs font-medium">
+                    <input
+                      type="checkbox"
+                      checked={colors.useCustomColors}
+                      onChange={(e) =>
+                        setColors((prev) => ({ ...prev, useCustomColors: e.target.checked }))
+                      }
+                    />
+                    Apply Custom Colours
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                  {(
+                    [
+                      ['primary', 'Primary'],
+                      ['secondary', 'Secondary'],
+                      ['accent', 'Accent'],
+                      ['background', 'Background'],
+                      ['text', 'Text'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <div
+                      key={key}
+                      className="rounded-lg border p-2"
+                      style={{ borderColor: 'var(--app-border)', backgroundColor: 'var(--app-surface)' }}
+                    >
+                      <div className="mb-1.5 flex items-center justify-between">
+                        <span className="text-[10px] font-semibold" style={{ color: 'var(--app-text-muted)' }}>
+                          {label}
+                        </span>
+                        <input
+                          type="color"
+                          aria-label={`${label} colour picker`}
+                          value={normalizeHex(colors[key])}
+                          onChange={(e) => updateColorField(key, e.target.value.toUpperCase())}
+                          className="h-5 w-6 cursor-pointer rounded"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        aria-label={`${label} HEX`}
+                        value={colors[key]}
+                        onChange={(e) => updateColorField(key, e.target.value)}
+                        className="w-full rounded border px-1.5 py-1 font-mono text-[10px]"
+                        style={{
+                          borderColor: 'var(--app-border)',
+                          backgroundColor: 'var(--app-surface-elevated)',
+                          color: 'var(--app-text)',
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           )}
 
           {step === 3 && (
             <div className="space-y-6">
+              {/* AI Generator Section */}
+              <div
+                className="rounded-xl border p-4 space-y-3"
+                style={{
+                  borderColor: 'var(--app-accent)',
+                  backgroundColor: 'var(--app-accent-soft)',
+                }}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                      <Sparkles className="h-4 w-4" style={{ color: 'var(--app-accent)' }} />
+                      AI Website Generator
+                    </div>
+                    <p className="mt-0.5 text-[11px]" style={{ color: 'var(--app-text-muted)' }}>
+                      Composes a custom layout, navigation, sections, typography, media, and responsive rules from your description.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleGenerateWithAi}
+                    disabled={aiGenerating}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                    style={{ backgroundColor: 'var(--app-accent)' }}
+                  >
+                    {aiGenerating ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    {aiGenerating ? 'Generating...' : 'Generate Website with AI'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <label className="block text-[11px]" style={{ color: 'var(--app-text-muted)' }}>
+                    AI Engine (100% Free Options)
+                    <select
+                      value={providerConfig.provider}
+                      onChange={(e) =>
+                        setProviderConfig((prev) => ({
+                          ...prev,
+                          provider: e.target.value as AiProviderId,
+                        }))
+                      }
+                      className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-xs"
+                      style={{
+                        borderColor: 'var(--app-border-strong)',
+                        backgroundColor: 'var(--app-surface)',
+                        color: 'var(--app-text)',
+                      }}
+                    >
+                      <option value="local-synthesizer">
+                        Local Prompt Synthesizer (Offline, Zero API Key)
+                      </option>
+                      <option value="gemini">
+                        Google Gemini Free Tier (Requires Free API Key)
+                      </option>
+                      <option value="groq">
+                        Groq Free Tier (Requires Free API Key)
+                      </option>
+                      <option value="ollama">
+                        Local Ollama Server (Free, Localhost 11434)
+                      </option>
+                    </select>
+                  </label>
+
+                  {(providerConfig.provider === 'gemini' || providerConfig.provider === 'groq') && (
+                    <label className="block text-[11px]" style={{ color: 'var(--app-text-muted)' }}>
+                      Free-Tier API Key (Stored Locally Only)
+                      <input
+                        type="password"
+                        value={providerConfig.apiKey ?? ''}
+                        onChange={(e) =>
+                          setProviderConfig((prev) => ({ ...prev, apiKey: e.target.value }))
+                        }
+                        placeholder={
+                          providerConfig.provider === 'gemini'
+                            ? 'Paste free Google AI Studio key'
+                            : 'Paste free Groq API key'
+                        }
+                        className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-xs"
+                        style={{
+                          borderColor: 'var(--app-border-strong)',
+                          backgroundColor: 'var(--app-surface)',
+                          color: 'var(--app-text)',
+                        }}
+                      />
+                    </label>
+                  )}
+
+                  {providerConfig.provider === 'ollama' && (
+                    <label className="block text-[11px]" style={{ color: 'var(--app-text-muted)' }}>
+                      Ollama Model Name
+                      <input
+                        type="text"
+                        value={providerConfig.model ?? ''}
+                        onChange={(e) =>
+                          setProviderConfig((prev) => ({ ...prev, model: e.target.value }))
+                        }
+                        placeholder="llama3.2"
+                        className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-xs"
+                        style={{
+                          borderColor: 'var(--app-border-strong)',
+                          backgroundColor: 'var(--app-surface)',
+                          color: 'var(--app-text)',
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+
+                <p className="text-[10px]" style={{ color: 'var(--app-text-muted)' }}>
+                  {providerConfig.provider === 'local-synthesizer'
+                    ? 'Disclosure: Local Prompt Synthesizer composes bespoke layouts and copy offline without an external LLM or API key. Select Gemini, Groq, or Ollama above to run an LLM.'
+                    : providerConfig.provider === 'ollama'
+                    ? 'Disclosure: Connects directly to your local Ollama server (http://127.0.0.1:11434). Completely free with no external limits.'
+                    : 'Disclosure: External free-tier LLM APIs are subject to the provider’s free rate limits and require your own free API key. Your key stays in your browser only.'}
+                </p>
+
+                {aiError && (
+                  <p className="text-xs font-medium" style={{ color: 'var(--app-danger)' }}>
+                    {aiError}
+                  </p>
+                )}
+              </div>
+
               <div>
                 <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--app-text-muted)' }}>
-                  Starting Structure for {selectedCategory.name}
+                  Or Choose Standard Starting Structure for {selectedCategory.name}
                 </h3>
                 <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
                   {STARTING_DESIGNS.map((design) => {
@@ -375,9 +819,13 @@ export const CreateWebsiteWizard: React.FC<CreateWebsiteWizardProps> = ({
             {step === 3 && (
               <button
                 type="button"
-                onClick={handleFinish}
-                className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white"
-                style={{ backgroundColor: 'var(--app-accent)' }}
+                onClick={handleFinishManual}
+                className="inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-xs font-semibold"
+                style={{
+                  borderColor: 'var(--app-border-strong)',
+                  backgroundColor: 'var(--app-surface)',
+                  color: 'var(--app-text)',
+                }}
               >
                 <Check className="h-3.5 w-3.5" />
                 Open Visual Editor

@@ -493,6 +493,15 @@ export interface ShareSettings {
   lastValidatedAt?: string;
 }
 
+export interface AiProjectMetadata {
+  generatedAt: string;
+  engine: string;
+  prompt: string;
+  description?: string;
+  targetAudience?: string;
+  specialRequirements?: string;
+}
+
 export interface WebsiteProject {
   schemaVersion: 1;
   id: string;
@@ -511,6 +520,7 @@ export interface WebsiteProject {
   savedPalettes: SavedPalette[];
   timelines: TimelineSequence[];
   shareSettings: ShareSettings;
+  aiMetadata?: AiProjectMetadata;
 }
 
 export type SelectionTarget =

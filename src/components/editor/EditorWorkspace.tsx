@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Save,
   Smartphone,
+  Sparkles,
   Sun,
   Tablet,
   Undo2,
@@ -36,6 +37,7 @@ import { CanvasRenderer } from './CanvasRenderer';
 import { LeftLibraryPanel, LeftStudioTab } from './LeftLibraryPanel';
 import { RightInspectorPanel } from './RightInspectorPanel';
 import { ExportShareModal } from './ExportShareModal';
+import { AiEditorAssistantModal } from './AiEditorAssistantModal';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 interface EditorWorkspaceProps {
@@ -80,6 +82,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   const [replayNonce, setReplayNonce] = useState<number>(0);
   const [saveState, setSaveState] = useState<'saved' | 'unsaved' | 'saving'>('saved');
   const [exportOpen, setExportOpen] = useState(false);
+  const [aiAssistantOpen, setAiAssistantOpen] = useState(false);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
 
   const activePage =
@@ -305,12 +308,12 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           </button>
         </div>
 
-        {/* Right: Save Status + Preview Mode + Export/QR + App Theme */}
-        <div className="flex items-center gap-2">
+        {/* Right: Save Status + AI Assistant + Preview Mode + Export/QR + App Theme */}
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={handleManualSave}
-            className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium"
             style={{ borderColor: 'var(--app-border)', backgroundColor: 'var(--app-surface-elevated)' }}
           >
             <Save className="h-3.5 w-3.5" />
@@ -321,8 +324,23 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
 
           <button
             type="button"
+            onClick={() => setAiAssistantOpen(true)}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium"
+            style={{
+              borderColor: aiAssistantOpen ? 'var(--app-accent)' : 'var(--app-border)',
+              backgroundColor: aiAssistantOpen ? 'var(--app-accent-soft)' : 'var(--app-surface-elevated)',
+              color: aiAssistantOpen ? 'var(--app-accent)' : 'var(--app-text)',
+            }}
+            title="AI Website Assistant"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">AI Assistant</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setPreviewMode((m) => !m)}
-            className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium"
             style={{
               borderColor: previewMode ? 'var(--app-accent)' : 'var(--app-border)',
               backgroundColor: previewMode ? 'var(--app-accent-soft)' : 'var(--app-surface-elevated)',
@@ -336,7 +354,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => setExportOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold text-white"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1 text-xs font-semibold text-white"
             style={{ backgroundColor: 'var(--app-accent)' }}
           >
             <Download className="h-3.5 w-3.5" />
@@ -464,6 +482,14 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         onClose={() => setExportOpen(false)}
         onUpdateProject={updateProject}
         onOpenStandalonePreview={handleOpenStandalonePreview}
+      />
+
+      <AiEditorAssistantModal
+        open={aiAssistantOpen}
+        project={project}
+        activePageId={activePage.id}
+        onClose={() => setAiAssistantOpen(false)}
+        onApplyProject={(nextProject) => updateProject(() => nextProject)}
       />
 
       <ConfirmDialog

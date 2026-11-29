@@ -2,10 +2,10 @@
 
 ## Verification Summary
 
-- **Automated Test Suite (`npm test` — Vitest + React Testing Library)**: **PASS** (`2` test files, `9` tests passed after final edit).
+- **Automated Test Suite (`npm test` — Vitest + React Testing Library)**: **PASS** (`3` test files, `13` tests passed after final edit).
 - **TypeScript Static Typecheck (`npm run typecheck` — `tsc --noEmit`)**: **PASS** (0 errors after final edit).
-- **Production Build (`npm run build` — `tsc -b && vite build`)**: **PASS** (`dist/index.html`, CSS, and JS bundles built cleanly in 801ms after final edit).
-- **Live Browser End-to-End Verification (`http://127.0.0.1:5173`)**: **PASS** (0 console or page errors; note: run prior to final responsive sidebar width refinement `w-60 xl:w-72` / `w-64 xl:w-80`, followed by full Vitest/typecheck/build pass).
+- **Production Build (`npm run build` — `tsc -b && vite build`)**: **PASS** (`dist/index.html`, CSS, and JS bundles built cleanly after final edit).
+- **Live Browser End-to-End Verification (`http://127.0.0.1:5173`)**: **PASS** (0 console or page errors across both standard manual creation and AI website creation + in-editor AI assistant + save/reopen; note: final `whitespace-nowrap` and section-dedupe polish applied afterward and verified via full Vitest/typecheck/build run).
 
 ---
 
@@ -30,6 +30,9 @@
 | JSON Import/Export | Schema validation (invalid JSON & missing fields rejected; valid accepted) | PASS | Vitest Core test |
 | HTML & ZIP Export | Standalone `.html` & multi-page `.zip` (`index.html`, `about.html`, `styles/site.css`, `scripts/site.js`, `assets/`, `DEPLOY_FREE.txt`) | PASS | Vitest Core test (JSZip extraction inspection) |
 | QR Code & Sharing | Localhost vs Public HTTPS validation + PNG QR generation | PASS | Vitest Core + UI + Browser E2E |
+| AI Website Generation | Business info, custom HEX colours, natural-language prompt composition, no fabricated stats/testimonials | PASS | Vitest AI suite + Browser E2E |
+| AI In-Editor Assistant | Natural-language modification in place preserving manual edits + Undo/Redo + Export | PASS | Vitest AI suite + Browser E2E |
+| External LLM API Mode | Gemini Free Tier / Groq Free Tier / Local Ollama integration + key disclosure | PASS (Validation) / NOT RUN (Live Key) | API-key guard tested in Vitest; live external API calls require user key |
 | External Live Hosting | Publishing exported ZIP to third-party public URL (e.g., Netlify/GitHub Pages) | NOT RUN | Requires user's external hosting account/session |
 
 ## Known Limitations / Notes
